@@ -15,11 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
     - uses: actions/checkout@v7
     # The version comes from "packageManager" in package.json
@@ -36,5 +33,17 @@ jobs:
     - uses: actions/upload-pages-artifact@v5
       with:
         path: dist
+
+  # A separate job, so "Re-run failed jobs" does not upload the website twice
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    # GitHub can need a moment to list a new artifact, and deploy-pages looks only once
+    # https://github.com/actions/deploy-pages/issues/451
+    - run: sleep 30
     - id: deployment
       uses: actions/deploy-pages@v5
