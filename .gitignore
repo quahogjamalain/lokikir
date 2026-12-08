@@ -1,0 +1,8 @@
+# Modified by quahogjamalain (2026) - Ignore the single-file build.
+# Original work: Lopaka, licensed under the Apache License, Version 2.0.
+.DS_Store
+editor.html
+node_modules
+coverage
+dist
+dist-single

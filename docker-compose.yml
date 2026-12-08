@@ -1,0 +1,9 @@
+# Modified by quahogjamalain (2026) - New image name.
+# Original work: Lopaka, licensed under the Apache License, Version 2.0.
+services:
+  web:
+    build: .
+    ports:
+      - "80:80"
+    image: lokikir
+

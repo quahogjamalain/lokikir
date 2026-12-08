@@ -1,0 +1,18 @@
+Lokikir
+Copyright 2026 quahogjamalain (modifications and additions)
+
+Lokikir is a modified version of Lopaka 0.6
+https://github.com/sbrin/lopaka
+Copyright 2023 Mikhail L. Ilin
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Lokikir is not affiliated with or endorsed by the Lopaka project.
+
+The list of changes is in CHANGES.md.
+
+Third-party material
+- Pixelarticons 1.8.1, Copyright (c) 2019 Gerrit Halfmann, MIT License.
+  See src/icons/pixelarticons.LICENSE.
+
+The EEPROM logo (public/assets/*.png, public/assets/favicon.ico) belongs to
+its owner and is not covered by the Apache License.
