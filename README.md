@@ -8,6 +8,8 @@ Edited by **quahogjamalain**. Lokikir is a modified version of [Lopaka](https://
 
 ![Project board with three screens and generated code](screenshot.png)
 
+**Open it online: https://quahogjamalain.github.io/lokikir/**
+
 ## Features
 
 - Home page with recent projects, previews, search, filters, stars and templates

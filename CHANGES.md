@@ -27,13 +27,15 @@ Lokikir is based on Lopaka 0.6. All changes were made in 2026 by quahogjamalain.
 - `src/platforms/templates/arduinogfx/default.pug`: Wrapped screens reset text size and font
 - `src/platforms/templates/u8g2/c_esp_idf.pug`: Wrapped screens reset the draw color
 - `src/platforms/templates/u8g2/default.pug`: Wrapped screens reset the draw color
+- `vite.config.mts`: Relative paths, so the website works in a subfolder such as GitHub Pages.
 - `package.json`: name, description, license id, build scripts, links to the original repository removed
 - `README.md`: rewritten for Lokikir
-- `public/assets/site.webmanifest`: name
+- `public/assets/site.webmanifest`: name, relative paths
 - `public/assets/*.png`, `public/assets/favicon.ico`: replaced with the EEPROM logo
 
 ## Added
 
+- `.github/workflows/pages.yml`
 - `src/projects`, `src/components/home`, `src/components/project`, `specs/projects`
 - `src/icons/icon-packs.ts`, `src/icons/pixelarticons.json`, `src/icons/pixelarticons.LICENSE`
 - `public/assets/lokikir-logo.png`, `screenshot.png`, `vite.single.config.mts`, `NOTICE`, `CHANGES.md`

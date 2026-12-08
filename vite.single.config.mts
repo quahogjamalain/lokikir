@@ -44,6 +44,7 @@ const singleFile: Plugin = {
 const config = mergeConfig(
     baseConfig,
     defineConfig({
+        base: '/',
         plugins: [singleFile],
         build: {
             outDir: 'dist-single',

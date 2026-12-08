@@ -1,3 +1,5 @@
+// Modified by quahogjamalain (2026) - Relative paths, so the website works in a subfolder such as GitHub Pages.
+// Original work: Lopaka, licensed under the Apache License, Version 2.0.
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import vue from '@vitejs/plugin-vue';
 import {resolve} from 'path';
@@ -9,7 +11,7 @@ import pugTemplatePlugin from './vite-plugins/pug-template';
 import svgComponentPlugin from './vite-plugins/svg-component';
 
 export default defineConfig({
-    base: '/',
+    base: './',
     plugins: [
         vue(),
         basicSsl(),
