@@ -2,8 +2,6 @@
 
 <img src="public/assets/lokikir-logo.png" width="96" alt="" />
 
-https://quahogjamalain.github.io/lokikir/
-
 Draw screens for small displays in the browser and copy the code into your Arduino, ESP32 or STM32 project.
 
 Edited by **quahogjamalain**. Lokikir is a modified version of [Lopaka](https://github.com/sbrin/lopaka) by Mikhail L. Ilin (sbrin) and contributors. It is not affiliated with or endorsed by the Lopaka project.
