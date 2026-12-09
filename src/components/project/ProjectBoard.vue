@@ -24,6 +24,7 @@ import {
     projectState,
     renameScreen,
     selectAt,
+    selectInArea,
     selectLoose,
 } from '/src/projects/project-store';
 import { renderLayers, unionBounds } from '/src/projects/screen-runtime';
@@ -198,21 +199,57 @@ function startPan(event: MouseEvent, onClick?: () => void) {
     );
 }
 
-// Runs before the canvas sees the event, so panning works on top of screens too
+// Runs before the canvas sees the event, so panning works on top of screens too.
+// Right drag pans, the middle button and Space + drag too.
 function onMouseDownCapture(event: MouseEvent) {
-    if (event.button === 1 || (event.button === 0 && isSpacePressed.value)) {
+    const isPaintEraser =
+        event.button === 2 &&
+        activeTool.value?.getName() === 'paint' &&
+        (event.target as HTMLElement).closest('.board-live');
+    // Right click also removes polygon vertices while they are edited
+    const isVertexEdit =
+        event.button === 2 &&
+        (event.target as HTMLElement).closest('.board-live') &&
+        session.layersManager.selected.some((layer: any) => layer.vertexEditMode);
+    if (isPaintEraser || isVertexEdit) return;
+    if (event.button === 2 || event.button === 1 || (event.button === 0 && isSpacePressed.value)) {
         event.stopPropagation();
         startPan(event);
     }
 }
 
+// Area selection, in board pixels
+const area = ref<{ left: number; top: number; right: number; bottom: number } | null>(null);
+
 function onBoardMouseDown(event: MouseEvent) {
     if (event.button !== 0) return;
-    startPan(event, () => {
-        selectLoose(null);
-        session.layersManager.clearSelection();
-        session.virtualScreen.redraw();
-    });
+    event.preventDefault();
+    (document.activeElement as HTMLElement)?.blur();
+    const start = boardPoint(event);
+    trackDrag(
+        event,
+        (dx, dy) => {
+            const x = start.x + dx / scale.value.x;
+            const y = start.y + dy / scale.value.y;
+            area.value = {
+                left: Math.min(start.x, x),
+                top: Math.min(start.y, y),
+                right: Math.max(start.x, x),
+                bottom: Math.max(start.y, y),
+            };
+        },
+        (moved) => {
+            const selection = area.value;
+            area.value = null;
+            if (moved && selection) {
+                selectInArea(selection.left, selection.top, selection.right, selection.bottom);
+                return;
+            }
+            selectLoose(null);
+            session.layersManager.clearSelection();
+            session.virtualScreen.redraw();
+        }
+    );
 }
 
 /* Screens */
@@ -468,6 +505,7 @@ onBeforeUnmount(() => {
         :class="{ board_grab: isSpacePressed, board_grabbing: isPanning }"
         @mousedown.capture="onMouseDownCapture"
         @mousedown.self="onBoardMouseDown"
+        @contextmenu.prevent
     >
         <div
             class="absolute left-0 top-0 w-0 h-0"
@@ -537,6 +575,16 @@ onBeforeUnmount(() => {
                 }"
                 @mousedown="onLooseMouseDown(item, $event)"
             />
+            <div
+                v-if="area"
+                class="board-area"
+                :style="{
+                    left: `${area.left * scale.x}px`,
+                    top: `${area.top * scale.y}px`,
+                    width: `${(area.right - area.left) * scale.x}px`,
+                    height: `${(area.bottom - area.top) * scale.y}px`,
+                }"
+            ></div>
             <img
                 v-if="ghost && !Number.isNaN(ghost.x)"
                 :src="ghost.src"
@@ -655,6 +703,14 @@ onBeforeUnmount(() => {
 .board-loose:hover,
 .board-loose_selected {
     outline: 1px solid #3b82f6;
+}
+
+.board-area {
+    position: absolute;
+    z-index: 4;
+    border: 1px solid #3b82f6;
+    background: rgb(59 130 246 / 0.12);
+    pointer-events: none;
 }
 
 .board-screen_target {

@@ -7,10 +7,15 @@ import FuiLayers from '/src/components/fui/layers/FuiLayers.vue';
 import Icon from '/src/components/layout/Icon.vue';
 import { useSession } from '/src/core/session';
 import { activateScreen, addScreen, projectState, renameScreen, selectLoose } from '/src/projects/project-store';
+import FrameIcon from './FrameIcon.vue';
 import InlineEdit from './InlineEdit.vue';
 
 const session = useSession();
 const isCollapsed = ref(false);
+const nameEditors: Record<string, InstanceType<typeof InlineEdit>> = {};
+
+// Icon of the layer type, or a stack for several layers
+const looseIcon = (layers: any[]) => (layers.length > 1 ? 'stack' : layers[0]?.t === 'paint' ? 'image' : layers[0]?.t);
 
 function select(id: string) {
     const isActive = id === projectState.activeId;
@@ -31,9 +36,9 @@ function toggle(id: string) {
 
 <template>
     <div class="flex items-center justify-between h-10 px-3 shrink-0">
-        <span class="text-sm text-gray-400">Screens</span>
+        <span class="text-sm text-gray-400">Layers</span>
         <button
-            class="btn btn-ghost btn-xs text-primary"
+            class="btn btn-ghost btn-xs text-primary uppercase font-bold"
             @click="addScreen"
         >
             <Icon
@@ -54,7 +59,12 @@ function toggle(id: string) {
                 title="Outside every screen, not part of the code"
                 @click="selectLoose(item.id)"
             >
-                <span class="w-[26px] text-center text-gray-500">◇</span>
+                <span class="w-[22px] shrink-0"></span>
+                <Icon
+                    :type="looseIcon(item.layers)"
+                    xs
+                    class="text-gray-400"
+                />
                 <span class="truncate">{{ item.title }}</span>
             </div>
         </li>
@@ -78,11 +88,24 @@ function toggle(id: string) {
                         xs
                     />
                 </button>
+                <FrameIcon class="text-gray-400" />
                 <InlineEdit
+                    :ref="(editor: any) => editor && (nameEditors[screen.id] = editor)"
                     :text="screen.title"
                     label="Screen name"
                     @update="renameScreen(screen.id, $event)"
                 />
+                <button
+                    class="screen-row-rename"
+                    title="Rename screen"
+                    :aria-label="`Rename ${screen.title}`"
+                    @click.stop="nameEditors[screen.id]?.edit()"
+                >
+                    <Icon
+                        type="edit"
+                        xs
+                    />
+                </button>
             </div>
             <FuiLayers
                 v-if="screen.id === projectState.activeId && !isCollapsed"
@@ -106,6 +129,22 @@ function toggle(id: string) {
     background: oklch(var(--n));
 }
 
+.screen-row-rename {
+    margin-left: auto;
+    padding: 2px;
+    color: #9ca3af;
+    opacity: 0;
+}
+
+.screen-row:hover .screen-row-rename,
+.screen-row-rename:focus-visible {
+    opacity: 1;
+}
+
+.screen-row-rename:hover {
+    color: #fff;
+}
+
 .screen-row_active {
     color: #fff;
     background: oklch(var(--b2)) !important;
@@ -116,6 +155,6 @@ function toggle(id: string) {
     width: 100%;
     max-height: none;
     overflow: visible;
-    padding: 2px 0 6px 22px;
+    padding: 2px 0 6px 28px;
 }
 </style>

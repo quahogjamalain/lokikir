@@ -2,7 +2,7 @@
     lang="ts"
     setup
 >
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { downloadUrl } from '/src/projects/download';
 import {
     deleteScreen,
@@ -14,9 +14,12 @@ import {
     renderScreenPng,
 } from '/src/projects/project-store';
 import { toCppVariableName } from '/src/utils';
+import Icon from '/src/components/layout/Icon.vue';
+import FrameIcon from './FrameIcon.vue';
 import InlineEdit from './InlineEdit.vue';
 
 const screen = computed(() => getActiveScreen());
+const nameEditor = ref<InstanceType<typeof InlineEdit>>();
 
 function setPosition(axis: 'x' | 'y', event: Event) {
     const input = event.target as HTMLInputElement;
@@ -36,12 +39,25 @@ function exportPng() {
         v-if="screen"
         class="pb-4 mb-4 border-b border-base-300"
     >
-        <div class="flex text-lg text-white pb-3 min-w-0">
+        <div class="flex items-center gap-2 text-lg text-white pb-3 min-w-0">
+            <FrameIcon class="text-gray-400" />
             <InlineEdit
+                ref="nameEditor"
                 :text="screen.title"
                 label="Screen name"
                 @update="renameScreen(screen.id, $event)"
             />
+            <button
+                class="ml-auto p-1 text-gray-400 hover:text-white"
+                title="Rename screen"
+                aria-label="Rename screen"
+                @click="nameEditor?.edit()"
+            >
+                <Icon
+                    type="edit"
+                    sm
+                />
+            </button>
         </div>
         <div class="flex gap-2 mb-3">
             <label

@@ -516,6 +516,7 @@ export async function updateSettings(settings: ProjectSettings) {
         screen.preview = renderPreview(runtimes.get(screen.id));
     });
     project.loose?.forEach(renderLoose);
+    refreshSession();
     touch();
 }
 
@@ -605,6 +606,8 @@ export function detachLayers(layers: AbstractLayer[]) {
     renderLoose(item);
     projectState.project.loose = [...(projectState.project.loose ?? []), item];
     projectState.selectedLoose = item.id;
+    // Rendering the new item used the session, so the live canvas is drawn again
+    refreshSession();
     touch();
 }
 
@@ -629,6 +632,42 @@ export function dropLoose(id: string, screenId: string) {
     projectState.selectedLoose = null;
     activateScreen(screenId);
     addToActiveScreen(translateStates(item.layers, item.x - screen.x, item.y - screen.y));
+}
+
+/**
+ * Select what an area on the board touches: layers of one screen, or else a loose item.
+ */
+export function selectInArea(left: number, top: number, right: number, bottom: number) {
+    const {project, activeId} = projectState;
+    const touches = (x: number, y: number, w: number, h: number) =>
+        x < right && x + Math.max(w, 1) > left && y < bottom && y + Math.max(h, 1) > top;
+    // The active screen first, it is the one in front
+    const screens = [...project.screens].sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId));
+    for (const screen of screens) {
+        const hits = runtimes
+            .get(screen.id)
+            .layers.filter(
+                (l) =>
+                    !l.hidden &&
+                    !l.locked &&
+                    touches(screen.x + l.bounds.x, screen.y + l.bounds.y, l.bounds.w, l.bounds.h)
+            );
+        if (!hits.length) continue;
+        projectState.selectedLoose = null;
+        activateScreen(screen.id);
+        const {layersManager, virtualScreen, state} = useSession();
+        layersManager.clearSelection();
+        hits.forEach((layer) => layersManager.selectLayer(layer));
+        virtualScreen.redraw();
+        state.selectionUpdates++;
+        return;
+    }
+    const item = (project.loose ?? []).find((i) => touches(i.x, i.y, i.width ?? 1, i.height ?? 1));
+    selectLoose(item?.id ?? null);
+    if (!item) {
+        useSession().layersManager.clearSelection();
+        refreshSession();
+    }
 }
 
 export function selectLoose(id: string | null) {

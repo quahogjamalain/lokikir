@@ -118,6 +118,18 @@ body {
     visibility: visible !important;
 }
 
+/* Values are typed or changed with the arrow keys, the browser spin buttons only take room */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
 .pixelated {
     image-rendering: pixelated;
 }
