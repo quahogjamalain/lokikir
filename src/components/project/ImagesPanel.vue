@@ -2,7 +2,7 @@
     lang="ts"
     setup
 >
-import { computed, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import ImportImageWizard from '/src/components/fui/importImage/ImportImageWizard.vue';
 import Icon from '/src/components/layout/Icon.vue';
 import { addCustomImage, useSession } from '/src/core/session';
@@ -23,8 +23,32 @@ const DEFAULT_PACK = '';
 
 const search = ref('');
 const collapsed = reactive<Record<string, boolean>>({});
-const opened = reactive<Record<string, boolean>>({});
 const category = reactive<Record<string, string>>({});
+
+// Built-in pack shown on its own page, like a folder
+const openedPack = ref<string | null>(null);
+const list = ref<HTMLElement>();
+let listScroll = 0;
+
+async function openPack(id: string) {
+    listScroll = list.value.scrollTop;
+    openedPack.value = id;
+    await nextTick();
+    list.value.scrollTop = 0;
+}
+
+async function closePack() {
+    openedPack.value = null;
+    await nextTick();
+    list.value.scrollTop = listScroll;
+}
+
+function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && openedPack.value && !document.querySelector('[data-modal]')) closePack();
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown));
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 
 const sections = computed<Section[]>(() => {
     const images = session.state.customImages as Item[];
@@ -37,8 +61,9 @@ const sections = computed<Section[]>(() => {
     }));
     const builtIn = iconPacks.map(({ id, title, icons }) => ({ id, title, items: icons as Item[], isCustom: false }));
     const query = search.value.trim().toLowerCase().replace(/[\s-]+/g, '_');
-    if (!query) return [...custom, ...builtIn];
-    return [...custom, ...builtIn]
+    const all = openedPack.value ? builtIn.filter((s) => s.id === openedPack.value) : [...custom, ...builtIn];
+    if (!query) return all;
+    return all
         .map((section) => ({ ...section, items: section.items.filter((i) => i.name.toLowerCase().includes(query)) }))
         .filter((section) => section.items.length);
 });
@@ -46,7 +71,27 @@ const sections = computed<Section[]>(() => {
 function visibleItems(section: Section) {
     const selected = !search.value && category[section.id];
     const items = selected ? section.items.filter((i) => iconCategory(i.name) === selected) : section.items;
-    return section.isCustom || opened[section.id] || selected ? items : items.slice(0, PREVIEW_COUNT);
+    return section.isCustom || openedPack.value || selected ? items : items.slice(0, PREVIEW_COUNT);
+}
+
+const openedTitle = computed(() => iconPacks.find((p) => p.id === openedPack.value)?.title);
+
+/* Naming custom packs */
+
+const nameEditors: Record<string, InstanceType<typeof InlineEdit>> = {};
+
+function renamePack(id: string) {
+    collapsed[id] = false;
+    nameEditors[id]?.edit();
+}
+
+async function newPack() {
+    search.value = '';
+    openedPack.value = null;
+    const id = addImagePack();
+    await nextTick();
+    list.value.scrollTop = 0;
+    renamePack(id);
 }
 
 const source = (item: Item): string => (typeof item.image === 'string' ? item.image : item.image.src);
@@ -157,7 +202,7 @@ async function saveImages(images: any[]) {
         </button>
         <button
             class="btn btn-ghost btn-xs"
-            @click="addImagePack"
+            @click="newPack"
         >
             New pack
         </button>
@@ -176,12 +221,34 @@ async function saveImages(images: any[]) {
         <input
             v-model="search"
             type="search"
-            placeholder="Search all packs"
+            :placeholder="openedTitle ? `Search in ${openedTitle}` : 'Search all packs'"
             aria-label="Search images"
             class="input input-sm input-bordered w-full"
         />
     </div>
-    <div class="grow min-h-0 overflow-y-auto px-3 pb-4">
+    <div
+        ref="list"
+        class="grow min-h-0 overflow-y-auto px-3 pb-4"
+    >
+        <header
+            v-if="openedPack"
+            class="pack-page-header"
+        >
+            <button
+                class="btn btn-ghost btn-sm btn-square"
+                aria-label="Back to all packs"
+                title="Back (Esc)"
+                @click="closePack"
+            >
+                <span
+                    aria-hidden="true"
+                    class="text-lg"
+                    >←</span
+                >
+            </button>
+            <b class="text-white">{{ openedTitle }}</b>
+            <span class="text-xs text-gray-500">{{ iconPacks.find((p) => p.id === openedPack).icons.length }}</span>
+        </header>
         <p
             v-if="!sections.length"
             class="py-8 text-center text-sm text-gray-400"
@@ -195,7 +262,10 @@ async function saveImages(images: any[]) {
             @dragover="onDragOver(section, $event)"
             @drop.prevent="onDrop(section)"
         >
-            <header class="pack-header group">
+            <header
+                v-if="!openedPack"
+                class="pack-header group"
+            >
                 <button
                     class="p-1 text-gray-500"
                     :aria-label="`Toggle ${section.title}`"
@@ -210,10 +280,19 @@ async function saveImages(images: any[]) {
                 <b class="flex min-w-0 text-white">
                     <InlineEdit
                         v-if="section.isCustom && section.id"
+                        :ref="(editor: any) => editor && (nameEditors[section.id] = editor)"
                         :text="section.title"
                         label="Pack name"
                         @update="renameImagePack(section.id, $event)"
                     />
+                    <button
+                        v-else-if="!section.isCustom"
+                        class="truncate hover:underline"
+                        :title="`Open ${section.title}`"
+                        @click="openPack(section.id)"
+                    >
+                        {{ section.title }}
+                    </button>
                     <template v-else>{{ section.title }}</template>
                 </b>
                 <span class="text-xs text-gray-500">{{ section.items.length }}</span>
@@ -229,6 +308,13 @@ async function saveImages(images: any[]) {
                     </button>
                     <button
                         v-if="section.id"
+                        class="btn btn-ghost btn-xs"
+                        @click="renamePack(section.id)"
+                    >
+                        Rename
+                    </button>
+                    <button
+                        v-if="section.id"
                         class="btn btn-ghost btn-xs text-error"
                         @click="deleteImagePack(section.id)"
                     >
@@ -236,7 +322,7 @@ async function saveImages(images: any[]) {
                     </button>
                 </span>
             </header>
-            <template v-if="!collapsed[section.id]">
+            <template v-if="openedPack || !collapsed[section.id]">
                 <div
                     v-if="!search && !section.isCustom && iconCategories(section.items).length"
                     class="flex flex-wrap gap-1 mb-2"
@@ -294,11 +380,11 @@ async function saveImages(images: any[]) {
                     </p>
                 </div>
                 <button
-                    v-if="!section.isCustom && section.items.length > PREVIEW_COUNT && (search || !category[section.id])"
+                    v-if="!openedPack && !section.isCustom && visibleItems(section).length < section.items.length"
                     class="btn btn-ghost btn-xs w-full mt-1 text-gray-400"
-                    @click="opened[section.id] = !opened[section.id]"
+                    @click="openPack(section.id)"
                 >
-                    {{ opened[section.id] ? 'Show less' : `Show all ${section.items.length}` }}
+                    Show all {{ section.items.length }} →
                 </button>
             </template>
         </section>
@@ -315,6 +401,19 @@ async function saveImages(images: any[]) {
     gap: 6px;
     height: 32px;
     font-size: 14px;
+}
+
+.pack-page-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    margin-bottom: 4px;
+    background: oklch(var(--b1));
+    font-size: 15px;
 }
 
 .category {

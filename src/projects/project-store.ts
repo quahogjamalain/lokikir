@@ -178,15 +178,17 @@ function storeImages() {
 
 /* Image packs */
 
-export function addImagePack() {
+export function addImagePack(): string {
     const {project} = projectState;
     const packs = (project.imagePacks ??= []);
     const title = uniqueTitle(
         'New pack',
         packs.map((p) => p.title)
     );
-    project.imagePacks = [{id: generateUID(), title}, ...packs];
+    const id = generateUID();
+    project.imagePacks = [{id, title}, ...packs];
     touch();
+    return id;
 }
 
 export function renameImagePack(id: string, title: string) {
