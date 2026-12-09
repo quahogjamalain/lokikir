@@ -1,4 +1,6 @@
-import {AbstractLayer} from '../core/layers/abstract.layer';
+import {AbstractLayer, EditMode} from '../core/layers/abstract.layer';
+import {Point} from '../core/point';
+import {Rect} from '../core/rect';
 import {PaintLayer} from '../core/layers/paint.layer';
 import {TChange} from '../core/history';
 import {useSession} from '../core/session';
@@ -89,16 +91,62 @@ export function serializeRuntime(runtime: ScreenRuntime): any[] {
 }
 
 /**
+ * Run code with another runtime attached, for example to edit layers that are not on the live canvas.
+ */
+export function withRuntime<T>(runtime: ScreenRuntime, action: () => T): T {
+    const previous = attached;
+    attachRuntime(runtime);
+    try {
+        return action();
+    } finally {
+        attachRuntime(previous);
+    }
+}
+
+export function unionBounds(layers: AbstractLayer[]): Rect {
+    const left = Math.min(...layers.map((l) => l.bounds.x));
+    const top = Math.min(...layers.map((l) => l.bounds.y));
+    const right = Math.max(...layers.map((l) => l.bounds.x + l.bounds.w));
+    const bottom = Math.max(...layers.map((l) => l.bounds.y + l.bounds.h));
+    return new Rect(left, top, right - left, bottom - top);
+}
+
+/**
+ * Move a layer the same way as dragging it does, for every kind of layer.
+ */
+export function translateLayer(layer: AbstractLayer, dx: number, dy: number) {
+    if (!dx && !dy) return;
+    layer.startEdit(EditMode.MOVING, new Point(0, 0));
+    layer.edit(new Point(dx, dy));
+    layer.stopEdit();
+}
+
+/**
+ * Copies of saved layer states, moved by dx and dy.
+ */
+export function translateStates(states: any[], dx: number, dy: number): any[] {
+    const runtime = createRuntime(states);
+    return withRuntime(runtime, () => {
+        runtime.layers.forEach((layer) => translateLayer(layer, dx, dy));
+        return runtime.layers.map((layer) => JSON.parse(JSON.stringify(layer.state)));
+    });
+}
+
+/**
  * Same compositing as VirtualScreen.redraw, for screens that are not on the live canvas.
  */
 export function renderRuntime(runtime: ScreenRuntime, background?: string, showOverlays = false): HTMLCanvasElement {
+    return renderLayers(runtime.layers, background, showOverlays);
+}
+
+export function renderLayers(layers: AbstractLayer[], background?: string, showOverlays = false): HTMLCanvasElement {
     const {display} = useSession().state;
     const composite = document.createElement('canvas');
     composite.width = display.x;
     composite.height = display.y;
     const ctx = composite.getContext('2d');
     const overlays: AbstractLayer[] = [];
-    runtime.layers.forEach((layer) => {
+    layers.forEach((layer) => {
         if (layer.hidden) return;
         if (layer.overlay) {
             overlays.push(layer);

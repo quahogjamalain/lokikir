@@ -12,6 +12,7 @@ Lokikir is based on Lopaka 0.6. All changes were made in 2026 by quahogjamalain.
 - `src/components/fui/FuiCodeSettings.vue`: Shared code settings with working defaults
 - `src/components/fui/FuiTools.vue`: Tools can be excluded
 - `src/components/fui/importImage/ImportImageWizard.vue`: Opens with given files or a single import type
+- `src/components/fui/inspector/Inspector.vue`: Hex color field next to the color swatch
 - `src/components/fui/inspector/SelectFont.vue`: New font menu with search and custom fonts
 - `src/components/fui/inspector/SelectFontPreview.vue`: Optional preview text
 - `src/components/fui/inspector/SelectFontWizard.vue`: Error handling, smaller minimum width

@@ -15,6 +15,8 @@ Edited by **quahogjamalain**. Lokikir is a modified version of [Lopaka](https://
 - Home page with recent projects, previews, search, filters, stars and templates
 - Preset or custom display size, rounded display, background color
 - Board with any number of screens: add, duplicate, rename, drag, zoom and pan
+- Drag layers out of a screen onto the board, or straight into another screen
+- Hex color field for every color
 - Three grid modes: none, 8 px, 1 px
 - Icon packs by category, your own image packs, custom fonts (TTF, OTF, WOFF, BDF, GFX)
 - Code for one screen, or one draw function per screen with "Copy all"

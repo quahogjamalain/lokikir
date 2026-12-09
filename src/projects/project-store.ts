@@ -1,4 +1,5 @@
 import {markRaw, reactive, watch} from 'vue';
+import {AbstractLayer} from '../core/layers/abstract.layer';
 import {Point} from '../core/point';
 import {syncProjectClipboard} from '../core/project-clipboard';
 import {useSession} from '../core/session';
@@ -18,12 +19,15 @@ import {
     attachRuntime,
     createRuntime,
     loadFontsOf,
+    renderLayers,
     renderRuntime,
     ScreenRuntime,
     serializeRuntime,
+    translateStates,
+    unionBounds,
 } from './screen-runtime';
 import {showToast} from './toast';
-import {ProjectFontRecord, ProjectRecord, ProjectScreenRecord, ProjectSettings} from './types';
+import {ProjectFontRecord, ProjectLooseRecord, ProjectRecord, ProjectScreenRecord, ProjectSettings} from './types';
 
 type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -31,6 +35,8 @@ export const projectState = reactive({
     project: null as ProjectRecord | null,
     activeId: null as string | null,
     status: 'saved' as SaveStatus,
+    // Loose layers selected on the board
+    selectedLoose: null as string | null,
 });
 
 const runtimes = new Map<string, ScreenRuntime>();
@@ -110,10 +116,7 @@ async function loadProject(id: number): Promise<boolean> {
     session.unlock();
     session.state.warnings = [];
     restoreCodeSettings(record.platform);
-    await prepareSession(
-        record,
-        record.screens.flatMap((s) => s.layers)
-    );
+    await prepareSession(record, allStates(record));
     const images = await Promise.allSettled(
         record.images.map(async (item) => ({...item, isCustom: true, image: await loadImageAsync(item.src)}))
     );
@@ -130,6 +133,8 @@ async function loadProject(id: number): Promise<boolean> {
     projectState.project.screens.forEach((screen) => {
         screen.preview = renderPreview(runtimes.get(screen.id));
     });
+    projectState.selectedLoose = null;
+    (record.loose ??= []).forEach(renderLoose);
     activateScreen(record.screens[0].id);
 
     const commitSoon = debounce(() => projectState.project?.id === id && commitActiveScreen(), 250);
@@ -485,10 +490,17 @@ export async function updateSettings(settings: ProjectSettings) {
         projectState.activeId = null;
         attachRuntime(null);
         runtimes.clear();
-        await prepareSession(
-            project,
-            project.screens.flatMap((s) => s.layers)
-        );
+        project.loose = (project.loose ?? [])
+            .map((item) => ({
+                ...item,
+                layers: markRaw(
+                    item.layers
+                        .filter((layer) => isLayerSupported(layer, settings.platform))
+                        .map((layer) => convertLayer(layer, platform, defaultFont, fonts))
+                ),
+            }))
+            .filter((item) => item.layers.length);
+        await prepareSession(project, allStates(project));
         project.screens.forEach((screen) => runtimes.set(screen.id, createRuntime(screen.layers)));
         activateScreen(activeId);
     } else {
@@ -503,7 +515,154 @@ export async function updateSettings(settings: ProjectSettings) {
     project.screens.forEach((screen) => {
         screen.preview = renderPreview(runtimes.get(screen.id));
     });
+    project.loose?.forEach(renderLoose);
     touch();
+}
+
+/* Loose layers on the board */
+
+function allStates(project: ProjectRecord): any[] {
+    return [...project.screens.flatMap((s) => s.layers), ...(project.loose ?? []).flatMap((item) => item.layers)];
+}
+
+export function getLoose(id: string): ProjectLooseRecord | undefined {
+    return projectState.project?.loose?.find((item) => item.id === id);
+}
+
+function renderLoose(item: ProjectLooseRecord) {
+    const runtime = createRuntime(item.layers);
+    const layers = runtime.layers;
+    if (!layers.length) return;
+    const bounds = unionBounds(layers);
+    item.width = Math.max(1, Math.ceil(bounds.x + bounds.w));
+    item.height = Math.max(1, Math.ceil(bounds.y + bounds.h));
+    const source = renderLayers(layers, undefined, true);
+    const canvas = document.createElement('canvas');
+    canvas.width = item.width;
+    canvas.height = item.height;
+    canvas.getContext('2d').drawImage(source, 0, 0);
+    item.preview = canvas.toDataURL();
+}
+
+function looseTitle(layers: AbstractLayer[]): string {
+    return layers.length === 1 ? layers[0].name : `${layers.length} layers`;
+}
+
+// Layers that leave a screen also leave its undo history, the history of a screen can not bring them back
+function takeFromActiveScreen(layers: AbstractLayer[]): any[] {
+    const {layersManager, history, virtualScreen} = useSession();
+    const states = layers.map((layer) => JSON.parse(JSON.stringify(layer.state)));
+    const moved = new Set(layers);
+    layers.forEach((layer) => layersManager.removeLayer(layer, false));
+    history.history = history.history.filter((change) => !moved.has(change.layer));
+    history.redoHistory = [];
+    history.redoStack = [];
+    virtualScreen.redraw();
+    commitActiveScreen();
+    return states;
+}
+
+// Add saved states on top of the active screen, as one step of its undo history
+function addToActiveScreen(states: any[]) {
+    const {layersManager, editor, history, virtualScreen, state} = useSession();
+    const runtime = runtimes.get(projectState.activeId);
+    let index = Math.max(0, ...runtime.layers.map((l) => l.index));
+    layersManager.clearSelection();
+    history.batchStart();
+    states.forEach((source) => {
+        const tool = editor.tools[source.t];
+        if (!tool) return;
+        const layerState = {...source, i: ++index};
+        if (!layerState.u || runtime.layersMap.has(layerState.u)) layerState.u = generateUID();
+        layersManager.validateLayerState(layerState);
+        const layer = tool.createLayer();
+        layer.state = layerState;
+        layersManager.add(layer, true);
+        layersManager.selectLayer(layer);
+    });
+    history.batchEnd();
+    virtualScreen.redraw();
+    state.immidiateUpdates++;
+    state.selectionUpdates++;
+    commitActiveScreen();
+}
+
+/**
+ * Take layers of the active screen out to the board.
+ */
+export function detachLayers(layers: AbstractLayer[]) {
+    const screen = getActiveScreen();
+    const bounds = unionBounds(layers);
+    const title = looseTitle(layers);
+    const states = takeFromActiveScreen(layers);
+    const item: ProjectLooseRecord = {
+        id: generateUID(),
+        title,
+        x: screen.x + Math.round(bounds.x),
+        y: screen.y + Math.round(bounds.y),
+        layers: markRaw(translateStates(states, -Math.round(bounds.x), -Math.round(bounds.y))),
+    };
+    renderLoose(item);
+    projectState.project.loose = [...(projectState.project.loose ?? []), item];
+    projectState.selectedLoose = item.id;
+    touch();
+}
+
+/**
+ * Move layers of the active screen to another screen, keeping their place on the board.
+ */
+export function moveLayersToScreen(layers: AbstractLayer[], screenId: string) {
+    const from = getActiveScreen();
+    const to = getScreen(screenId);
+    const states = takeFromActiveScreen(layers);
+    activateScreen(screenId);
+    addToActiveScreen(translateStates(states, from.x - to.x, from.y - to.y));
+}
+
+/**
+ * Put loose layers into a screen, where they can be edited again.
+ */
+export function dropLoose(id: string, screenId: string) {
+    const item = getLoose(id);
+    const screen = getScreen(screenId);
+    projectState.project.loose = projectState.project.loose.filter((i) => i !== item);
+    projectState.selectedLoose = null;
+    activateScreen(screenId);
+    addToActiveScreen(translateStates(item.layers, item.x - screen.x, item.y - screen.y));
+}
+
+export function selectLoose(id: string | null) {
+    projectState.selectedLoose = id;
+    if (!id) return;
+    const {layersManager, virtualScreen} = useSession();
+    layersManager.clearSelection();
+    virtualScreen.redraw();
+}
+
+export function moveLoose(id: string, x: number, y: number) {
+    const item = getLoose(id);
+    if (item.x === x && item.y === y) return;
+    item.x = x;
+    item.y = y;
+    touch();
+}
+
+export function deleteLoose(id: string) {
+    const {project} = projectState;
+    const item = getLoose(id);
+    project.loose = project.loose.filter((i) => i !== item);
+    if (projectState.selectedLoose === id) projectState.selectedLoose = null;
+    touch();
+    showToast(`Deleted "${item.title}"`, {
+        action: {
+            label: 'Undo',
+            run: () => {
+                if (projectState.project !== project) return;
+                project.loose = [...project.loose, item];
+                touch();
+            },
+        },
+    });
 }
 
 /* Export */

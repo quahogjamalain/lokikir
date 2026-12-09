@@ -29,6 +29,22 @@ export type ProjectFontRecord = {
     source: string;
 };
 
+/**
+ * Layers on the board outside every screen. They are not part of generated code.
+ */
+export type ProjectLooseRecord = {
+    id: string;
+    title: string;
+    // Board position of the top left corner, in display pixels
+    x: number;
+    y: number;
+    // Saved layer states, moved so that together they start at 0, 0
+    layers: any[];
+    width?: number;
+    height?: number;
+    preview?: string;
+};
+
 export type ProjectRecord = {
     id: number;
     title: string;
@@ -45,6 +61,7 @@ export type ProjectRecord = {
     // Missing in projects saved by the first version
     imagePacks?: ImagePackRecord[];
     fonts?: ProjectFontRecord[];
+    loose?: ProjectLooseRecord[];
 };
 
 export type ProjectSettings = Pick<

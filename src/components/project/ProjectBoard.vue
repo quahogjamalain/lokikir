@@ -11,8 +11,23 @@ import { SCALE_LIST } from '/src/const';
 import { Point } from '/src/core/point';
 import { useSession } from '/src/core/session';
 import { displayRadius } from '/src/projects/display-radius';
-import { activateScreen, getActiveScreen, moveScreen, projectState, renameScreen, selectAt } from '/src/projects/project-store';
-import { ProjectScreenRecord } from '/src/projects/types';
+import { MovePlugin } from '/src/editor/plugins/move.plugin';
+import {
+    activateScreen,
+    deleteLoose,
+    detachLayers,
+    dropLoose,
+    getActiveScreen,
+    moveLayersToScreen,
+    moveLoose,
+    moveScreen,
+    projectState,
+    renameScreen,
+    selectAt,
+    selectLoose,
+} from '/src/projects/project-store';
+import { renderLayers, unionBounds } from '/src/projects/screen-runtime';
+import { ProjectLooseRecord, ProjectScreenRecord } from '/src/projects/types';
 
 const session = useSession();
 const { scale, selectionUpdates, immidiateUpdates } = toRefs(session.state);
@@ -194,6 +209,7 @@ function onMouseDownCapture(event: MouseEvent) {
 function onBoardMouseDown(event: MouseEvent) {
     if (event.button !== 0) return;
     startPan(event, () => {
+        selectLoose(null);
         session.layersManager.clearSelection();
         session.virtualScreen.redraw();
     });
@@ -206,6 +222,7 @@ function onScreenMouseDown(screen: ProjectScreenRecord, event: MouseEvent) {
     event.preventDefault();
     const point = new Point(event.offsetX, event.offsetY).divide(scale.value).floor();
     const hadTool = Boolean(activeTool.value);
+    selectLoose(null);
     activateScreen(screen.id);
     if (!hadTool) selectAt(point);
 }
@@ -244,10 +261,134 @@ function onTitleMouseDown(screen: ProjectScreenRecord, event: MouseEvent) {
     );
 }
 
+/* Moving layers between screens and the board */
+
+// Board point under the cursor, in display pixels
+function boardPoint(event: MouseEvent) {
+    const rect = root.value.getBoundingClientRect();
+    return {
+        x: (event.clientX - rect.left - origin.value.x) / scale.value.x,
+        y: (event.clientY - rect.top - origin.value.y) / scale.value.y,
+    };
+}
+
+function screenAt(event: MouseEvent): ProjectScreenRecord | undefined {
+    const { x, y } = boardPoint(event);
+    const { width, height } = project.value;
+    return [...project.value.screens]
+        .reverse()
+        .find((s) => x >= s.x && y >= s.y && x < s.x + width && y < s.y + height);
+}
+
+// Screen that receives what is dragged, highlighted while dragging
+const dropTarget = ref<string | null>(null);
+
+// The live canvas clips layers at the screen edge, so a picture of them follows the cursor outside
+const ghost = ref<{ src: string; x: number; y: number; width: number; height: number } | null>(null);
+let ghostStart: { layer: any; x: number; y: number; rect: any } | null = null;
+let isMovingLayers = false;
+const movePlugin = computed(() => session.editor.plugins.find((p) => p instanceof MovePlugin) as MovePlugin);
+
+function onWindowMouseMove(event: MouseEvent) {
+    if (!movePlugin.value?.captured) return;
+    const selected = session.layersManager.selected;
+    if (!selected.length) return;
+    isMovingLayers = true;
+    if (!ghostStart) {
+        const rect = unionBounds(selected);
+        const left = Math.max(0, Math.floor(rect.x));
+        const top = Math.max(0, Math.floor(rect.y));
+        const width = Math.min(project.value.width, Math.ceil(rect.x + rect.w)) - left;
+        const height = Math.min(project.value.height, Math.ceil(rect.y + rect.h)) - top;
+        if (width < 1 || height < 1) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(renderLayers(selected), -left, -top);
+        const first = selected[0];
+        ghostStart = { layer: first, x: first.bounds.x, y: first.bounds.y, rect: { left, top, width, height } };
+        ghost.value = { src: canvas.toDataURL(), x: 0, y: 0, width, height };
+    }
+    const { layer, x, y, rect } = ghostStart;
+    const current = unionBounds(selected);
+    const isOutside =
+        current.x < 0 ||
+        current.y < 0 ||
+        current.x + current.w > project.value.width ||
+        current.y + current.h > project.value.height;
+    ghost.value = isOutside
+        ? {
+              ...ghost.value,
+              x: active.value.x + rect.left + layer.bounds.x - x,
+              y: active.value.y + rect.top + layer.bounds.y - y,
+          }
+        : { ...ghost.value, x: NaN };
+    dropTarget.value = screenAt(event)?.id ?? null;
+}
+
+// Runs after the editor has finished the move
+function onWindowMouseUp(event: MouseEvent) {
+    const wasMoving = isMovingLayers;
+    isMovingLayers = false;
+    ghostStart = null;
+    ghost.value = null;
+    dropTarget.value = null;
+    if (!wasMoving || !active.value) return;
+    const selected = session.layersManager.selected;
+    if (!selected.length) return;
+    const target = screenAt(event);
+    if (!target) {
+        detachLayers(selected);
+    } else if (target.id !== active.value.id) {
+        moveLayersToScreen(selected, target.id);
+    }
+}
+
+function onLooseMouseDown(item: ProjectLooseRecord, event: MouseEvent) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    (document.activeElement as HTMLElement)?.blur();
+    selectLoose(item.id);
+    const { x, y } = item;
+    trackDrag(
+        event,
+        (dx, dy) => {
+            moveLoose(item.id, Math.round(x + dx / scale.value.x), Math.round(y + dy / scale.value.y));
+            dropTarget.value = screenAt(lastMouse)?.id ?? null;
+        },
+        (moved) => {
+            const target = moved ? screenAt(lastMouse) : undefined;
+            dropTarget.value = null;
+            if (target) dropLoose(item.id, target.id);
+        }
+    );
+}
+
+// Last pointer event, for drags that only report distances
+let lastMouse: MouseEvent;
+function rememberMouse(event: MouseEvent) {
+    lastMouse = event;
+}
+
+// Selecting a layer ends the selection of loose layers
+watch(selectionUpdates, () => {
+    if (session.layersManager.selected.length) projectState.selectedLoose = null;
+});
+
 /* Keyboard */
 
 function onKeydown(event: KeyboardEvent) {
     if (document.querySelector('[data-modal]')) return;
+    if (
+        projectState.selectedLoose &&
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        event.target === document.body
+    ) {
+        event.preventDefault();
+        deleteLoose(projectState.selectedLoose);
+        return;
+    }
     if (event.code === 'Space' && event.target === document.body) {
         event.preventDefault();
         isSpacePressed.value = true;
@@ -304,6 +445,9 @@ onMounted(() => {
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('keyup', onKeyup);
     window.addEventListener('blur', releaseSpace);
+    window.addEventListener('mousemove', rememberMouse, true);
+    window.addEventListener('mousemove', onWindowMouseMove);
+    window.addEventListener('mouseup', onWindowMouseUp);
 });
 onBeforeUnmount(() => {
     sizeObserver.disconnect();
@@ -311,6 +455,9 @@ onBeforeUnmount(() => {
     document.removeEventListener('keydown', onKeydown);
     document.removeEventListener('keyup', onKeyup);
     window.removeEventListener('blur', releaseSpace);
+    window.removeEventListener('mousemove', rememberMouse, true);
+    window.removeEventListener('mousemove', onWindowMouseMove);
+    window.removeEventListener('mouseup', onWindowMouseUp);
 });
 </script>
 
@@ -330,6 +477,7 @@ onBeforeUnmount(() => {
                 v-for="screen in project.screens"
                 :key="screen.id"
                 class="absolute"
+                :class="{ 'board-screen_target': dropTarget === screen.id }"
                 :style="{
                     left: `${screen.x * scale.x}px`,
                     top: `${screen.y * scale.y}px`,
@@ -372,6 +520,36 @@ onBeforeUnmount(() => {
                     :background="project.colorBg"
                 />
             </div>
+            <img
+                v-for="item in project.loose ?? []"
+                :key="item.id"
+                :src="item.preview"
+                :alt="item.title"
+                :title="`${item.title}: drag onto a screen to edit it`"
+                draggable="false"
+                class="board-loose max-w-none"
+                :class="{ pixelated: !isSmooth, 'board-loose_selected': projectState.selectedLoose === item.id }"
+                :style="{
+                    left: `${item.x * scale.x}px`,
+                    top: `${item.y * scale.y}px`,
+                    width: `${item.width * scale.x}px`,
+                    height: `${item.height * scale.y}px`,
+                }"
+                @mousedown="onLooseMouseDown(item, $event)"
+            />
+            <img
+                v-if="ghost && !Number.isNaN(ghost.x)"
+                :src="ghost.src"
+                alt=""
+                class="board-loose pointer-events-none max-w-none"
+                :class="{ pixelated: !isSmooth }"
+                :style="{
+                    left: `${ghost.x * scale.x}px`,
+                    top: `${ghost.y * scale.y}px`,
+                    width: `${ghost.width * scale.x}px`,
+                    height: `${ghost.height * scale.y}px`,
+                }"
+            />
         </div>
         <BoardGrid
             :step="GRIDS[gridIndex].step"
@@ -466,6 +644,22 @@ onBeforeUnmount(() => {
     font-size: 12px;
     white-space: nowrap;
     cursor: move;
+}
+
+.board-loose {
+    position: absolute;
+    z-index: 3;
+    cursor: move;
+}
+
+.board-loose:hover,
+.board-loose_selected {
+    outline: 1px solid #3b82f6;
+}
+
+.board-screen_target {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
 }
 
 .board-live {

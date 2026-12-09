@@ -27,6 +27,7 @@ import CodePanel from './CodePanel.vue';
 import FlipperLive from './FlipperLive.vue';
 import ImagesPanel from './ImagesPanel.vue';
 import InlineEdit from './InlineEdit.vue';
+import LooseInspector from './LooseInspector.vue';
 import ProjectBoard from './ProjectBoard.vue';
 import ProjectDialog from './ProjectDialog.vue';
 import ScreenInspector from './ScreenInspector.vue';
@@ -248,7 +249,8 @@ onBeforeUnmount(() => {
             <CodePanel v-if="platform !== FreestylePlatform.id" />
         </main>
         <aside class="editor-right">
-            <ScreenInspector v-if="!hasSelection" />
+            <LooseInspector v-if="projectState.selectedLoose" />
+            <ScreenInspector v-else-if="!hasSelection" />
             <Inspector
                 :key="platform"
                 :project="project as any"

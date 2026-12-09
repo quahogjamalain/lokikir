@@ -6,7 +6,7 @@ import { ref } from 'vue';
 import FuiLayers from '/src/components/fui/layers/FuiLayers.vue';
 import Icon from '/src/components/layout/Icon.vue';
 import { useSession } from '/src/core/session';
-import { activateScreen, addScreen, projectState, renameScreen } from '/src/projects/project-store';
+import { activateScreen, addScreen, projectState, renameScreen, selectLoose } from '/src/projects/project-store';
 import InlineEdit from './InlineEdit.vue';
 
 const session = useSession();
@@ -44,6 +44,20 @@ function toggle(id: string) {
         </button>
     </div>
     <ul class="grow min-h-0 overflow-y-auto pb-4 text-sm">
+        <li
+            v-for="item in projectState.project.loose ?? []"
+            :key="item.id"
+        >
+            <div
+                class="screen-row"
+                :class="{ 'screen-row_active': item.id === projectState.selectedLoose }"
+                title="Outside every screen, not part of the code"
+                @click="selectLoose(item.id)"
+            >
+                <span class="w-[26px] text-center text-gray-500">◇</span>
+                <span class="truncate">{{ item.title }}</span>
+            </div>
+        </li>
         <li
             v-for="screen in projectState.project.screens"
             :key="screen.id"

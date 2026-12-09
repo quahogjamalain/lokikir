@@ -73,7 +73,11 @@ export function serializeProject(project: ProjectRecord): string {
         format: FILE_FORMAT,
         version: 1,
         // Previews are rendered again on import
-        project: {...data, screens: data.screens.map(({preview, ...screen}) => screen)},
+        project: {
+            ...data,
+            screens: data.screens.map(({preview, ...screen}) => screen),
+            loose: (data.loose ?? []).map(({preview, ...item}) => item),
+        },
     });
 }
 
@@ -123,6 +127,15 @@ export function parseProject(text: string, knownPlatforms: string[]): ProjectRec
     project.imagePacks = (Array.isArray(source.imagePacks) ? source.imagePacks : [])
         .filter((p: any) => p?.id && p?.title)
         .map((p: any) => ({id: String(p.id), title: String(p.title)}));
+    project.loose = (Array.isArray(source.loose) ? source.loose : [])
+        .filter((item: any) => Array.isArray(item?.layers) && item.layers.length)
+        .map((item: any) => ({
+            id: generateUID(),
+            title: String(item.title || 'Layer'),
+            x: Number.isFinite(item.x) ? item.x : 0,
+            y: Number.isFinite(item.y) ? item.y : 0,
+            layers: item.layers.filter((l: any) => l && typeof l === 'object'),
+        }));
     project.fonts = [];
     (Array.isArray(source.fonts) ? source.fonts : []).forEach((font: any) => {
         try {

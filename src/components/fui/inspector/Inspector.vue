@@ -1,3 +1,7 @@
+<!--
+    Modified by quahogjamalain (2026) - Hex color field next to the color swatch.
+    Original work: Lopaka, licensed under the Apache License, Version 2.0.
+-->
 <script
     lang="ts"
     setup
@@ -270,6 +274,19 @@ function rememberLastFont(fontName) {
     session.editor.lastFontName = fontName;
 }
 
+// Accepts #RGB, #RRGGBB, with or without #
+function onHexChange(event: Event, param) {
+    const input = event.target as HTMLInputElement;
+    let hex = input.value.trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(hex)) hex = hex.replace(/./g, (c) => c + c);
+    if (!/^[0-9a-f]{6}$/i.test(hex)) {
+        input.value = String(param.getValue()).toUpperCase();
+        return;
+    }
+    onChange(event, param, `#${hex.toLowerCase()}`);
+    input.value = `#${hex.toUpperCase()}`;
+}
+
 function rememberLastColor(color) {
     // session.setBrushColor(color);
     session.setLastColor(color);
@@ -437,10 +454,13 @@ watch(textEditMode, () => {
                                         :class="{ selected: color === entry.param.getValue() }"
                                     ></div>
                                 </div>
-                                <input
+                                <div
                                     v-else
+                                    class="color-field"
+                                >
+                                <input
                                     :disabled="readonly"
-                                    class="text-primary select select-bordered select-sm w-12 pl-0 pr-1"
+                                    class="color-swatch"
                                     type="color"
                                     :value="entry.param.getValue()"
                                     @input="onChange($event, entry.param)"
@@ -449,6 +469,18 @@ watch(textEditMode, () => {
                                     :id="`inspector_${entry.param.type}_${entry.name}`"
                                     tabindex="-1"
                                 />
+                                <input
+                                    :disabled="readonly"
+                                    class="color-hex"
+                                    :value="String(entry.param.getValue()).toUpperCase()"
+                                    maxlength="7"
+                                    spellcheck="false"
+                                    aria-label="Hex color"
+                                    placeholder="#RRGGBB"
+                                    @keydown.enter="($event.target as HTMLInputElement).blur()"
+                                    @change="onHexChange($event, entry.param)"
+                                />
+                                </div>
                             </div>
                         </label>
                     </div>
@@ -581,10 +613,13 @@ watch(textEditMode, () => {
                                     :class="{ selected: color === param.getValue() }"
                                 ></div>
                             </div>
-                            <input
+                            <div
                                 v-else
+                                class="color-field"
+                            >
+                            <input
                                 :disabled="readonly"
-                                class="text-primary select select-bordered select-sm w-16 pl-0 pr-1"
+                                class="color-swatch"
                                 type="color"
                                 :value="param.getValue()"
                                 @input="onChange($event, param)"
@@ -593,6 +628,18 @@ watch(textEditMode, () => {
                                 :id="`inspector_${param.type}_${name}`"
                                 tabindex="-1"
                             />
+                            <input
+                                :disabled="readonly"
+                                class="color-hex"
+                                :value="String(param.getValue()).toUpperCase()"
+                                maxlength="7"
+                                spellcheck="false"
+                                aria-label="Hex color"
+                                placeholder="#RRGGBB"
+                                @keydown.enter="($event.target as HTMLInputElement).blur()"
+                                @change="onHexChange($event, param)"
+                            />
+                            </div>
                         </div>
                         <div
                             v-else-if="param.type == TModifierType.font"
@@ -710,6 +757,55 @@ watch(textEditMode, () => {
 
 select.inspector__input {
     width: 165px;
+}
+
+.color-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.color-swatch {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid #555;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.color-swatch::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.color-swatch::-webkit-color-swatch {
+    border: 0;
+    border-radius: 50%;
+}
+
+.color-swatch::-moz-color-swatch {
+    border: 0;
+    border-radius: 50%;
+}
+
+.color-hex {
+    width: 92px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid oklch(var(--b3));
+    border-radius: 8px;
+    background: transparent;
+    font-family: monospace;
+    font-size: 13px;
+    text-transform: uppercase;
+}
+
+.color-hex:focus {
+    outline: none;
+    border-color: var(--primary-color);
 }
 
 .color-palette {
